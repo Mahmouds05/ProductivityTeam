@@ -1,0 +1,193 @@
+﻿<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>نظام الإنتاجية - حماية بكلمة مرور</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        :root { --primary: #2c3e50; --success: #27ae60; --info: #3498db; --danger: #e74c3c; --warning: #f39c12; }
+        body { font-family: 'Segoe UI', Tahoma, sans-serif; background: #f4f7f6; margin: 0; padding: 20px; color: #333; }
+        .container { max-width: 1100px; margin: auto; background: white; padding: 25px; border-radius: 15px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); }
+        h2 { text-align: center; color: var(--primary); border-bottom: 2px solid #eee; padding-bottom: 10px; }
+        
+        .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; background: #f9f9f9; padding: 20px; border-radius: 10px; margin-bottom: 30px; border: 1px solid #eee; }
+        .field { display: flex; flex-direction: column; }
+        label { font-size: 0.85em; font-weight: bold; margin-bottom: 5px; color: #666; }
+        input, select { padding: 10px; border: 1px solid #ddd; border-radius: 6px; font-size: 14px; outline: none; transition: 0.3s; }
+        input:focus { border-color: var(--info); box-shadow: 0 0 5px rgba(52, 152, 219, 0.2); }
+        
+        /* تمييز خانة الباسورد */
+        .pass-field { background: #fffbe6; border: 1px solid var(--warning); }
+
+        .actions { display: flex; gap: 10px; margin-top: 15px; }
+        button { flex: 1; padding: 12px; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; transition: 0.3s; font-size: 16px; }
+        .btn-save { background: var(--success); color: white; }
+        .btn-save:hover { background: #219150; }
+        .btn-export { background: var(--info); color: white; }
+        
+        .loading-overlay { display: none; text-align: center; color: var(--info); font-weight: bold; padding: 10px; background: #eef7ff; border-radius: 6px; margin-top: 10px; }
+        
+        table { width: 100%; border-collapse: collapse; margin-top: 20px; background: white; border-radius: 8px; overflow: hidden; }
+        th, td { border: 1px solid #eee; padding: 12px; text-align: center; font-size: 14px; }
+        th { background: var(--primary); color: white; }
+        tr:nth-child(even) { background: #fafafa; }
+        
+        .summary-box { margin-top: 40px; border-top: 4px solid var(--primary); padding-top: 20px; }
+        .status-badge { padding: 4px 8px; border-radius: 4px; font-size: 0.75em; color: white; font-weight: bold; }
+        .status-working { background: var(--success); }
+        .status-off { background: var(--danger); }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>لوحة متابعة الإنتاجية - تسجيل محمي</h2>
+    
+    <div class="form-grid">
+        <div class="field">
+            <label>الموظف</label>
+            <select id="empName">
+                <option>Abdelghany</option><option>Awad</option><option>Mohamed Osama</option>
+                <option>Mohamed Ashraf</option><option>Hany</option><option>Hesham</option>
+                <option>Nada Amr</option><option>Mayada</option><option>Nehal</option><option>Sara</option>
+            </select>
+        </div>
+        <div class="field"><label>التاريخ</label><input type="date" id="workDate"></div>
+        <div class="field">
+            <label>الحالة</label>
+            <select id="status">
+                <option value="working">على رأس العمل</option>
+                <option value="off">إجازة / أوف</option>
+            </select>
+        </div>
+        <div class="field"><label>Retention</label><input type="number" id="retention" value="0" min="0"></div>
+        <div class="field"><label>Call Out</label><input type="number" id="callout" value="0" min="0"></div>
+        <div class="field"><label>Cancel</label><input type="number" id="cancel" value="0" min="0"></div>
+        <div class="field"><label>ساعات سبورت</label><input type="number" id="supportHours" value="0" step="0.5" min="0"></div>
+        <div class="field"><label>نوع السبورت</label><input type="text" id="supportType"></div>
+        
+        <div class="field">
+            <label style="color: var(--warning);">Password</label>
+            <input type="password" id="userPassword" class="pass-field" placeholder="ادخل الكود">
+        </div>
+    </div>
+
+    <div class="actions">
+        <button class="btn-save" onclick="saveData()">إرسال البيانات</button>
+        <button class="btn-export" onclick="exportToExcel()">تصدير Excel</button>
+    </div>
+
+    <div id="loader" class="loading-overlay">جاري الاتصال بالسحابة...</div>
+
+    <div class="summary-box">
+        <h3>الأداء التراكمي لهذا الشهر</h3>
+        <table id="summaryTable">
+            <thead>
+                <tr>
+                    <th>الموظف</th><th>أيام العمل</th><th>إجمالي المكالمات</th><th>إجمالي الساعات</th><th>أفريدج الشهر</th>
+                </tr>
+            </thead>
+            <tbody id="summaryBody"></tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+    // 1. استبدل هذا الرابط برابط الـ Web App الخاص بك من جوجل
+    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwADiK8P3-TVOcx1tD7OyQJW174a3DKdL4qPxrDT1VKLLPNAMcsffs-kobmWj7X5cro/exec";
+
+    // 2. حدد كلمة المرور التي تريدها هنا
+    const MASTER_PASSWORD = "205020"; 
+
+    document.getElementById('workDate').valueAsDate = new Date();
+
+    async function saveData() {
+        const passInput = document.getElementById('userPassword').value;
+
+        // التحقق من الباسورد
+        if (passInput !== MASTER_PASSWORD) {
+            alert("⚠️ كلمة المرور غير صحيحة! لا يمكن إرسال البيانات.");
+            return;
+        }
+
+        const loader = document.getElementById('loader');
+        const data = {
+            name: document.getElementById('empName').value,
+            date: document.getElementById('workDate').value,
+            status: document.getElementById('status').value,
+            retention: parseInt(document.getElementById('retention').value) || 0,
+            callout: parseInt(document.getElementById('callout').value) || 0,
+            cancel: parseInt(document.getElementById('cancel').value) || 0,
+            supHrs: parseFloat(document.getElementById('supportHours').value) || 0,
+            supType: document.getElementById('supportType').value
+        };
+
+        loader.style.display = 'block';
+
+        try {
+            await fetch(SCRIPT_URL, {
+                method: 'POST',
+                mode: 'no-cors',
+                body: JSON.stringify(data)
+            });
+            alert("✅ تم الحفظ بنجاح في جوجل شيت!");
+            document.getElementById('userPassword').value = ""; // مسح الباسورد بعد الإرسال
+            fetchData(); 
+        } catch (e) {
+            alert("❌ خطأ في الاتصال");
+        } finally {
+            loader.style.display = 'none';
+        }
+    }
+
+    async function fetchData() {
+        try {
+            const response = await fetch(SCRIPT_URL);
+            const data = await response.json();
+            renderSummary(data);
+        } catch (e) {
+            console.log("في انتظار البيانات...");
+        }
+    }
+
+    function renderSummary(records) {
+        const sBody = document.getElementById('summaryBody');
+        sBody.innerHTML = '';
+        const summary = {};
+
+        records.forEach(row => {
+            const totalCalls = row.retention + row.callout + row.cancel;
+            const netHrs = row.status === 'working' ? (8 - row.supHrs) : 0;
+
+            if (!summary[row.name]) summary[row.name] = { days: 0, calls: 0, hours: 0 };
+            if (row.status === 'working') {
+                summary[row.name].days++;
+                summary[row.name].calls += totalCalls;
+                summary[row.name].hours += netHrs;
+            }
+        });
+
+        for (let name in summary) {
+            const totalAvg = summary[name].hours > 0 ? (summary[name].calls / summary[name].hours).toFixed(2) : 0;
+            sBody.innerHTML += `<tr>
+                <td>${name}</td>
+                <td>${summary[name].days}</td>
+                <td>${summary[name].calls}</td>
+                <td>${summary[name].hours}</td>
+                <td><strong>${totalAvg}</strong></td>
+            </tr>`;
+        }
+    }
+
+    function exportToExcel() {
+        const table = document.getElementById('summaryTable');
+        const wb = XLSX.utils.table_to_book(table);
+        XLSX.writeFile(wb, "Team_Performance_Report.xlsx");
+    }
+
+    window.onload = fetchData;
+</script>
+
+</body>
+</html>
